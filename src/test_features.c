@@ -1,5 +1,6 @@
 /* Headless checks for the shared 1.8.6 grade math. */
 #include "features.h"
+#include "level19.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -126,6 +127,7 @@ int main(void) {
 
     zi_curve_map_linear(&curves, &r, &g, &b);
     expect(near(r, 0.2) && near(g, 0.2) && near(b, 0.2), "linear curve skips the lookup");
+    g_failed += zi19_self_check();
 
     if (g_failed) {
         printf("%d failed\n", g_failed);

@@ -6,6 +6,7 @@
 #include "folders.h"
 #include "helper.h"
 #include "library.h"
+#include "servers.h"
 #include "media.h"
 #include "tone.h"
 
@@ -1031,17 +1032,17 @@ static void zi_sync_menu(ZiApp *app, HMENU menu) {
     UINT save_on;
 
     if (file) {
-        save_on = app->photo_path[0] ? MF_ENABLED : MF_GRAYED;
+        save_on = app->photo_path[0] && !zi_servers_blocks_edit(app) ? MF_ENABLED : MF_GRAYED;
         EnableMenuItem(file, ZI_CMD_SAVE, MF_BYCOMMAND | save_on);
         EnableMenuItem(file, ZI_CMD_SAVE_AS, MF_BYCOMMAND | save_on);
     }
     if (!edit || !view) {
         return;
     }
-    EnableMenuItem(edit, ZI_CMD_UNDO, MF_BYCOMMAND | (zi_editor_can_undo(app) ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(edit, ZI_CMD_REDO, MF_BYCOMMAND | (zi_editor_can_redo(app) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(edit, ZI_CMD_UNDO, MF_BYCOMMAND | (zi_editor_can_undo(app) && !zi_servers_blocks_edit(app) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(edit, ZI_CMD_REDO, MF_BYCOMMAND | (zi_editor_can_redo(app) && !zi_servers_blocks_edit(app) ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(edit, ZI_CMD_COPY, MF_BYCOMMAND | (zi_editor_can_copy(app) ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(edit, ZI_CMD_PASTE, MF_BYCOMMAND | (zi_editor_can_paste(app) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(edit, ZI_CMD_PASTE, MF_BYCOMMAND | (zi_editor_can_paste(app) && !zi_servers_blocks_edit(app) ? MF_ENABLED : MF_GRAYED));
     folder = zi_showing_folder(app);
     CheckMenuItem(view, ZI_CMD_FOLDER_VIEW, MF_BYCOMMAND | (folder ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(view, ZI_CMD_IMAGE_VIEW, MF_BYCOMMAND | (folder ? MF_UNCHECKED : MF_CHECKED));
@@ -1054,10 +1055,42 @@ static void zi_sync_menu(ZiApp *app, HMENU menu) {
     EnableMenuItem(view, ZI_CMD_FLIP_V, MF_BYCOMMAND | (zi_editor_can_rotate(app) ? MF_ENABLED : MF_GRAYED));
 }
 
+static void zi_server_follow(ZiApp *app, int flags) {
+    if (flags & ZI_SERVER_RELOAD) {
+        app->server_folder = 1;
+        app->library_section = 0;
+        zi_show_source(app, 1);
+        zi_list_library(app);
+        zi_watch_server(app);
+    }
+    zi_redraw(app);
+}
+
+static void zi_add_server(ZiApp *app) {
+    wchar_t unc[MAX_PATH];
+    wchar_t host[64];
+    wchar_t name[96];
+    const wchar_t *leaf;
+
+    unc[0] = L'\0';
+    if (!zi_pick(app->hwnd, unc, MAX_PATH, L"Add Server", 1) || !unc[0]) {
+        return;
+    }
+    leaf = wcsrchr(unc, L'\\');
+    leaf = (leaf && leaf[1]) ? leaf + 1 : L"Server";
+    wcscpy_s(name, 96, leaf);
+    wcscpy_s(host, 64, app->helper_host[0] ? app->helper_host : ZI_HELPER_HOST);
+    if (!zi_ask_name(app->hwnd, L"Helper address", host, 64)) {
+        return;
+    }
+    zi_server_follow(app, zi_servers_add(app, unc, name, host));
+}
+
 static HMENU zi_popup_menu(const ZiApp *app) {
     HMENU menu = CreatePopupMenu();
 
     if (app->source_server) {
+        zi_servers_menu(app, menu);
         AppendMenuW(menu, MF_STRING, ZI_CMD_CHOOSE_LIBRARY, L"Choose Library Base Folder");
         AppendMenuW(menu, MF_STRING, ZI_CMD_PAIR, L"Pair with Helper");
     } else {
@@ -1287,6 +1320,10 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         break;
     case ZI_ID_PASTE:
     case ZI_ID_FOLDER_PASTE:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_paste(app);
         break;
     case ZI_ID_ROT_LEFT:
@@ -1304,9 +1341,17 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         zi_editor_print(app);
         break;
     case ZI_ID_SELECT:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_toggle_select(app);
         break;
     case ZI_ID_CROP:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_apply_crop(app);
         break;
     case ZI_ID_DUST:
@@ -1391,6 +1436,10 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         SetCapture(app->hwnd);
         break;
     case ZI_ID_FLATTEN:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_flatten(app);
         break;
     case ZI_ID_REDEYE:
@@ -1485,12 +1534,16 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         zi_redraw(app);
         break;
     case ZI_ID_SET_DATE:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not change dates.");
+            break;
+        }
         zi_library_apply_date(app);
         break;
     case ZI_ID_MOVE_GO:
         zi_library_read_move(app);
-        if (app->source_server) {
-            zi_notice(app, L"Move on the server is left for a confirmed run.");
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not move photos.");
             break;
         }
         if (zi_disk_move_marked(app, app->move_name, app->move_sub)) {
@@ -1504,8 +1557,8 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         }
         break;
     case ZI_ID_ORGANIZE:
-        if (app->source_server) {
-            zi_notice(app, L"Organize on the server is left for a confirmed run.");
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not organize photos.");
             break;
         }
         if (zi_ask(app, L"Organize the photos on this page into year and day folders?",
@@ -1519,18 +1572,19 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         if (!zi_current_folder(app, dir, MAX_PATH)) {
             break;
         }
-        if (app->source_server || (dir[0] == L'\\' && dir[1] == L'\\')) {
-            zi_notice(app, L"Clean on the server is left for a confirmed run.");
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not clean folders.");
             break;
         }
         if (zi_ask(app, L"Delete empty folders and junk files in this folder?",
                    MB_YESNO | MB_ICONQUESTION) == IDYES) {
-            zi_clean_junk(dir, 0);
+            zi_clean_junk(dir, 1);
         }
         break;
     }
     case ZI_ID_RESCAN:
-        zi_notice(app, L"Rescan on the server is left for a confirmed run.");
+        zi_servers_rescan_page(app);
+        zi_redraw(app);
         break;
     case ZI_ID_BUILD_PREV:
         zi_grid_build_previews(app);
@@ -1541,6 +1595,26 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         if (zi_ask(app, L"Are you sure, all _Removed photos will be deleted from the server?",
                    MB_YESNO | MB_ICONWARNING) != IDYES) {
             break;
+        }
+        if (!zi_current_folder(app, dir, MAX_PATH)) {
+            break;
+        }
+        {
+            wchar_t *slash = wcsrchr(dir, L'\\');
+            const wchar_t *parent;
+
+            if (!slash || _wcsicmp(slash + 1, L"_Removed") != 0) {
+                zi_notice(app, L"Delete ALL runs only in Photos\\_Removed on the open server.");
+                break;
+            }
+            *slash = L'\0';
+            parent = wcsrchr(dir, L'\\');
+            parent = parent ? parent + 1 : dir;
+            if (_wcsicmp(parent, L"Photos") != 0) {
+                zi_notice(app, L"Delete ALL runs only in Photos\\_Removed on the open server.");
+                break;
+            }
+            *slash = L'\\';
         }
         if (zi_current_folder(app, dir, MAX_PATH)) {
             zi_delete_tree_files(dir);
@@ -1565,6 +1639,10 @@ static void zi_on_click(ZiApp *app, int id, int extra, int x) {
         }
         break;
     case ZI_ID_MERGE_OK:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not merge photos.");
+            break;
+        }
         if (app->merge_open) {
             zi_merge_accept(app);
         } else {
@@ -1812,8 +1890,8 @@ static void zi_rename_clicked_file(ZiApp *app, int index) {
     if (!app || index < 0 || index >= app->file_count) {
         return;
     }
-    if (app->source_server) {
-        zi_notice(app, L"Rename on the server is left for a confirmed run.");
+    if (zi_servers_blocks_edit(app)) {
+        zi_notice(app, L"This mirror server does not rename photos.");
         return;
     }
     leaf = wcsrchr(app->files[index].path, L'\\');
@@ -1822,7 +1900,22 @@ static void zi_rename_clicked_file(ZiApp *app, int index) {
     if (!zi_ask_name(app->hwnd, L"Rename", name, ZI_NAME)) {
         return;
     }
-    if (zi_rename_file(app, app->files[index].path, name, 0)) {
+    {
+        wchar_t old_path[MAX_PATH];
+        wchar_t dest[MAX_PATH];
+
+        wcscpy_s(old_path, MAX_PATH, app->files[index].path);
+        if (!zi_rename_file(app, old_path, name, app->source_server ? 1 : 0)) {
+            return;
+        }
+        if (app->source_server) {
+            const wchar_t *slash = wcsrchr(old_path, L'\\');
+
+            if (slash) {
+                swprintf_s(dest, MAX_PATH, L"%.*s\\%s", (int)(slash - old_path), old_path, name);
+                zi_servers_after_rename(app, old_path, dest, 0);
+            }
+        }
         zi_grid_load(app);
     }
 }
@@ -1835,8 +1928,8 @@ static void zi_rename_clicked_folder(ZiApp *app, int index) {
     if (!app || index < 0 || index >= app->folder_count) {
         return;
     }
-    if (app->source_server) {
-        zi_notice(app, L"Rename on the server is left for a confirmed run.");
+    if (zi_servers_blocks_edit(app)) {
+        zi_notice(app, L"This mirror server does not rename folders.");
         return;
     }
     if (!zi_node_dir(app, index, path, MAX_PATH)) {
@@ -1847,8 +1940,20 @@ static void zi_rename_clicked_folder(ZiApp *app, int index) {
     if (!zi_ask_name(app->hwnd, L"Rename", name, ZI_NAME)) {
         return;
     }
-    if (!zi_rename_folder(app, path, name, 0)) {
-        return;
+    {
+        wchar_t old_path[MAX_PATH];
+        wchar_t dest[MAX_PATH];
+        const wchar_t *slash;
+
+        wcscpy_s(old_path, MAX_PATH, path);
+        if (!zi_rename_folder(app, old_path, name, app->source_server ? 1 : 0)) {
+            return;
+        }
+        slash = wcsrchr(old_path, L'\\');
+        if (app->source_server && slash) {
+            swprintf_s(dest, MAX_PATH, L"%.*s\\%s", (int)(slash - old_path), old_path, name);
+            zi_servers_after_rename(app, old_path, dest, 1);
+        }
     }
     if (parent < 0) {
         zi_list_folders(app);
@@ -1871,7 +1976,7 @@ static void zi_show_folder_menu(ZiApp *app, int index, int x, int y) {
     if (!menu) {
         return;
     }
-    AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_RENAME, L"Rename");
+    AppendMenuW(menu, MF_STRING | (zi_servers_blocks_edit(app) ? MF_GRAYED : MF_ENABLED), ZI_CMD_CTX_RENAME, L"Rename");
     pt.x = x;
     pt.y = y;
     ClientToScreen(app->hwnd, &pt);
@@ -1927,6 +2032,13 @@ static void zi_show_file_menu(ZiApp *app, int index, int x, int y) {
         } else {
             AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_OPEN, L"Open");
         }
+    } else if (zi_servers_blocks_edit(app)) {
+        if (app->files[index].orphan) {
+            AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_RECOVER, L"Recover");
+            AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_DISCARD, L"Discard photo");
+        } else {
+            AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_EDIT_LIB, L"Edit in Library");
+        }
     } else {
         AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_EDIT, L"Edit Image");
     }
@@ -1944,10 +2056,23 @@ static void zi_show_file_menu(ZiApp *app, int index, int x, int y) {
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)open_in, video ? L"Open With" : L"Open In");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (video ? MF_GRAYED : MF_ENABLED), ZI_CMD_CTX_COPY, L"Copy settings");
-    AppendMenuW(menu, MF_STRING | (zi_paste_targets(app, index) > 0 ? MF_ENABLED : MF_GRAYED),
+    AppendMenuW(menu, MF_STRING | (zi_paste_targets(app, index) > 0 && !zi_servers_blocks_edit(app) ? MF_ENABLED : MF_GRAYED),
                 ZI_CMD_CTX_PASTE, L"Paste settings");
     if (!app->merge_open) {
-        AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_RENAME, L"Rename");
+        AppendMenuW(menu, MF_STRING | (zi_servers_blocks_edit(app) ? MF_GRAYED : MF_ENABLED), ZI_CMD_CTX_RENAME, L"Rename");
+    }
+    if (zi_servers_blocks_edit(app)) {
+        int orphan_n = 0;
+        int n;
+
+        for (n = 0; n < app->file_count; n++) {
+            if (app->files[n].orphan) {
+                orphan_n++;
+            }
+        }
+        if (orphan_n > 0) {
+            AppendMenuW(menu, MF_STRING, ZI_CMD_CTX_DISCARD_ALL, L"Discard all Orphans");
+        }
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     zi_size_label(path, size_text, 64);
@@ -1971,6 +2096,23 @@ static void zi_show_file_menu(ZiApp *app, int index, int x, int y) {
     if (cmd == ZI_CMD_CTX_EDIT || cmd == ZI_CMD_CTX_PLAY) {
         zi_grid_select_only(app, index);
         zi_editor_open_path(app, path);
+    } else if (cmd == ZI_CMD_CTX_EDIT_LIB) {
+        wchar_t opened[MAX_PATH];
+        int flags = zi_servers_edit_library(app, index, opened, MAX_PATH);
+
+        zi_server_follow(app, flags);
+        if (opened[0]) {
+            zi_editor_open_path(app, opened);
+        }
+    } else if (cmd == ZI_CMD_CTX_RECOVER) {
+        zi_servers_recover(app, index);
+        zi_grid_load(app);
+        zi_redraw(app);
+    } else if (cmd == ZI_CMD_CTX_DISCARD || cmd == ZI_CMD_CTX_DISCARD_ALL) {
+        zi_servers_discard(app, index, cmd == ZI_CMD_CTX_DISCARD_ALL);
+        app->file_dir[0] = L'\0';
+        zi_grid_load(app);
+        zi_redraw(app);
     } else if (cmd == ZI_CMD_CTX_RENAME) {
         zi_rename_clicked_file(app, index);
     } else if (cmd == ZI_CMD_CTX_REVEAL) {
@@ -2007,9 +2149,17 @@ static void zi_on_command(ZiApp *app, int cmd) {
         zi_open_folder(app);
         break;
     case ZI_CMD_SAVE:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_save(app);
         break;
     case ZI_CMD_SAVE_AS:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_save_as(app);
         break;
     case ZI_CMD_EXIT:
@@ -2057,34 +2207,65 @@ static void zi_on_command(ZiApp *app, int cmd) {
         zi_library_clean(app);
         break;
     case ZI_CMD_UNDO:
+        if (zi_servers_blocks_edit(app)) {
+            break;
+        }
         zi_editor_undo(app);
         break;
     case ZI_CMD_REDO:
+        if (zi_servers_blocks_edit(app)) {
+            break;
+        }
         zi_editor_redo(app);
         break;
     case ZI_CMD_COPY:
         zi_editor_copy(app);
         break;
     case ZI_CMD_PASTE:
+        if (zi_servers_blocks_edit(app)) {
+            zi_notice(app, L"This mirror server does not take edits.");
+            break;
+        }
         zi_editor_paste(app);
         break;
     case ZI_CMD_ROT_LEFT:
+        if (zi_servers_blocks_edit(app)) {
+            break;
+        }
         zi_editor_rotate(app, 0);
         break;
     case ZI_CMD_ROT_RIGHT:
+        if (zi_servers_blocks_edit(app)) {
+            break;
+        }
         zi_editor_rotate(app, 1);
         break;
     case ZI_CMD_FLIP_H:
+        if (zi_servers_blocks_edit(app)) {
+            break;
+        }
         zi_editor_flip(app, 1);
         break;
     case ZI_CMD_FLIP_V:
+        if (zi_servers_blocks_edit(app)) {
+            break;
+        }
         zi_editor_flip(app, 0);
         break;
     case ZI_CMD_ABOUT:
         zi_about(app->hwnd);
         break;
-    default:
+    case ZI_CMD_ADD_SERVER:
+        zi_add_server(app);
         break;
+    default: {
+        int flags = zi_servers_command(app, cmd);
+
+        if (flags) {
+            zi_server_follow(app, flags);
+        }
+        break;
+    }
     }
 }
 
@@ -2395,6 +2576,7 @@ static LRESULT CALLBACK zi_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                 int had_library = app->library_root[0] != L'\0';
 
                 zi_adopt_share(app);
+                zi_servers_ensure(app);
                 if (!had_library && app->library_root[0] && app->source_server) {
                     zi_list_library(app);
                 }
@@ -2402,6 +2584,16 @@ static LRESULT CALLBACK zi_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             zi_redraw(app);
         }
         free(note);
+        return 0;
+    }
+    case ZI_WM_MIRROR: {
+        wchar_t *text = (wchar_t *)lparam;
+
+        if (text && app) {
+            wcscpy_s(app->notice, 192, text);
+            zi_redraw(app);
+        }
+        free(text);
         return 0;
     }
     case ZI_WM_THUMB:
@@ -2559,8 +2751,12 @@ static LRESULT CALLBACK zi_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             }
             id = zi_chrome_hittest(app, x, y, &extra);
             if (id == ZI_ID_SPECTRUM) {
-                int handle = zi_spectrum_handle_at(app, x, y);
+                int handle;
 
+                if (zi_servers_blocks_edit(app)) {
+                    return 0;
+                }
+                handle = zi_spectrum_handle_at(app, x, y);
                 if (handle >= 0) {
                     app->drag_spectrum = 1;
                     app->drag_slider = 1;
@@ -2572,6 +2768,9 @@ static LRESULT CALLBACK zi_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                 return 0;
             }
             if (id == ZI_ID_SLIDER) {
+                if (zi_servers_blocks_edit(app)) {
+                    return 0;
+                }
                 app->drag_slider = 1;
                 app->slider_index = extra;
                 SetCapture(hwnd);
@@ -2655,14 +2854,21 @@ static LRESULT CALLBACK zi_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             }
             id = zi_chrome_hittest(app, x, y, &extra);
             if (id == ZI_ID_SPECTRUM) {
-                int handle = zi_spectrum_handle_at(app, x, y);
+                int handle;
 
+                if (zi_servers_blocks_edit(app)) {
+                    return 0;
+                }
+                handle = zi_spectrum_handle_at(app, x, y);
                 if (handle >= 0) {
                     zi_editor_spectrum_reset(app, handle);
                 }
                 return 0;
             }
             if (id == ZI_ID_SLIDER) {
+                if (zi_servers_blocks_edit(app)) {
+                    return 0;
+                }
                 zi_editor_slider_reset(app, extra);
                 return 0;
             }
@@ -2848,6 +3054,7 @@ static LRESULT CALLBACK zi_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
         zi_library_shutdown();
         zi_grid_shutdown(&g_app);
         zi_helper_shutdown();
+        zi_servers_shutdown();
         zi_free_gdi(&g_app);
         PostQuitMessage(0);
         return 0;
@@ -2938,6 +3145,7 @@ int zi_run(HINSTANCE instance) {
     wcscpy_s(g_app.helper_host, 64, ZI_HELPER_HOST);
     wcscpy_s(g_app.helper_line, 192, L"192.168.1.147   Connecting...");
     zi_helper_init();
+    zi_servers_init(&g_app);
     for (i = 0; i < ZI_SECTIONS; i++) {
         g_app.section_open[i] = 1;
     }

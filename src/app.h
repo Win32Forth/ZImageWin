@@ -141,6 +141,12 @@ enum {
     ZI_CMD_FLIP_H,
     ZI_CMD_FLIP_V,
     ZI_CMD_ABOUT,
+    ZI_CMD_ADD_SERVER = 1041,
+    ZI_CMD_UPDATE_HELPER,
+    ZI_CMD_UNINSTALL_HELPER,
+    ZI_CMD_FORGET_SERVER,
+    ZI_CMD_MIRROR_UNLINK,
+    ZI_CMD_MIRROR_START,
     ZI_CMD_CTX_EDIT = 2101,
     ZI_CMD_CTX_REVEAL,
     ZI_CMD_CTX_OPEN,
@@ -150,7 +156,13 @@ enum {
     ZI_CMD_CTX_REMOVE,
     ZI_CMD_CTX_RENAME,
     ZI_CMD_CTX_PLAY,
-    ZI_CMD_CTX_APP0 = 2200
+    ZI_CMD_CTX_EDIT_LIB,
+    ZI_CMD_CTX_RECOVER,
+    ZI_CMD_CTX_DISCARD,
+    ZI_CMD_CTX_DISCARD_ALL,
+    ZI_CMD_CTX_APP0 = 2200,
+    ZI_CMD_SERVER0 = 2500,
+    ZI_CMD_MIRROR0 = 2400
 };
 
 #define ZI_CTX_APPS 24
@@ -190,6 +202,8 @@ typedef struct ZiFile {
     int pinned;
     int keeper;
     int parked;
+    /* 1 when this mirror photo is missing from the main server. */
+    int orphan;
     wchar_t capture[40];
 } ZiFile;
 
@@ -477,6 +491,10 @@ typedef struct ZiApp {
     int merge_b;
     wchar_t move_name[ZI_NAME];
     int move_sub;
+    /* Mirror duty. Edits stay off. The peer is the other server's library root. */
+    int mirror_locked;
+    wchar_t mirror_peer[MAX_PATH];
+    wchar_t server_id[48];
 } ZiApp;
 
 static inline int zi_px(const ZiApp *app, int dip) {

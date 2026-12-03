@@ -5,6 +5,8 @@
 #include "features.h"
 #include "grid.h"
 #include "helper.h"
+#include "level19.h"
+#include "servers.h"
 
 #include <wincodec.h>
 #include <oleauto.h>
@@ -221,6 +223,9 @@ int zi_disk_move_marked(ZiApp *app, const wchar_t *folder_name, int subfolder) {
             continue;
         }
         if (MoveFileW(app->files[i].path, dest)) {
+            if (app->source_server) {
+                zi_servers_after_rename(app, app->files[i].path, dest, 0);
+            }
             moved++;
         } else {
             skipped++;
@@ -634,6 +639,76 @@ done:
 
 static HBITMAP zi_load_bitmap(const wchar_t *path, int *out_w, int *out_h);
 
+/* 1 writes a day folder. 0 leaves the photo. -1 sends it to Photos\_Review. */
+static int zi_described_dest(const wchar_t *root, const wchar_t *photo, const wchar_t *capture, wchar_t *dest_dir,
+                             size_t cap) {
+    wchar_t store[64][ZI_NAME];
+    const wchar_t *kids[64];
+    wchar_t year_dir[MAX_PATH];
+    wchar_t relative[MAX_PATH];
+    wchar_t pattern[MAX_PATH];
+    WIN32_FIND_DATAW found;
+    HANDLE search;
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int count = 0;
+    int truncated = 0;
+    int placed;
+
+    if (!zi19_parse_day(capture, &year, &month, &day) || !zi19_valid_day(year, month, day)) {
+        return -1;
+    }
+    if (zi19_already_placed(photo, year, month, day)) {
+        return 0;
+    }
+    swprintf_s(year_dir, MAX_PATH, L"%s\\Photos\\%04d", root, year);
+    if (zi_join(pattern, MAX_PATH, year_dir, L"*")) {
+        search = FindFirstFileW(pattern, &found);
+        if (search != INVALID_HANDLE_VALUE) {
+            do {
+                if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) {
+                    continue;
+                }
+                if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    continue;
+                }
+                if (count >= 64) {
+                    truncated = 1;
+                    break;
+                }
+                wcscpy_s(store[count], ZI_NAME, found.cFileName);
+                kids[count] = store[count];
+                count++;
+            } while (FindNextFileW(search, &found));
+            FindClose(search);
+        }
+    }
+    if (truncated) {
+        return 0;
+    }
+    placed = zi19_dated_folder(year, month, day, count ? kids : NULL, count, relative, MAX_PATH);
+    if (placed == 0) {
+        return 0;
+    }
+    if (placed < 0) {
+        return -1;
+    }
+    {
+        wchar_t *slash = relative;
+        while (*slash) {
+            if (*slash == L'/') {
+                *slash = L'\\';
+            }
+            slash++;
+        }
+    }
+    if (!zi_join(dest_dir, cap, root, relative)) {
+        return 0;
+    }
+    return 1;
+}
+
 int zi_disk_organize(ZiApp *app) {
     wchar_t review[MAX_PATH];
     wchar_t dup_dir[MAX_PATH];
@@ -651,7 +726,6 @@ int zi_disk_organize(ZiApp *app) {
     zi_make_dir(dup_dir);
     for (i = 0; i < app->file_count; i++) {
         wchar_t capture[80];
-        wchar_t relative[MAX_PATH];
         wchar_t dest_dir[MAX_PATH];
         wchar_t dest[MAX_PATH];
         const wchar_t *leaf;
@@ -667,10 +741,15 @@ int zi_disk_organize(ZiApp *app) {
         if (!capture[0]) {
             zi_file_capture(app->files[i].path, capture, 80);
         }
-        if (!zi_organize_dest(capture, relative, MAX_PATH)) {
-            wcscpy_s(dest_dir, MAX_PATH, review);
-        } else if (!zi_join(dest_dir, MAX_PATH, app->root, relative)) {
-            continue;
+        {
+            int described = zi_described_dest(app->root, app->files[i].path, capture, dest_dir, MAX_PATH);
+
+            if (described == 0) {
+                continue;
+            }
+            if (described < 0) {
+                wcscpy_s(dest_dir, MAX_PATH, review);
+            }
         }
         if (zi_same_dir(app->files[i].path, dest_dir)) {
             continue;
@@ -704,6 +783,9 @@ int zi_disk_organize(ZiApp *app) {
             continue;
         }
         if (MoveFileW(app->files[i].path, dest)) {
+            if (app->source_server) {
+                zi_servers_after_rename(app, app->files[i].path, dest, 0);
+            }
             moved++;
         }
     }

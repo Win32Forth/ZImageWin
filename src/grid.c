@@ -2,6 +2,8 @@
 #include "grid.h"
 #include "editor.h"
 #include "blake3.h"
+#include "level19.h"
+#include "servers.h"
 
 #include <wincodec.h>
 #include <oleauto.h>
@@ -914,6 +916,7 @@ void zi_grid_install(ZiApp *app, ZiFile *files, int count) {
     app->file_count = count;
     app->file_still_total = count;
     free(files);
+    zi_servers_mark_orphans(app);
     zi_grid_start_thumbs(app);
 }
 
@@ -1451,7 +1454,28 @@ void zi_grid_paint(ZiApp *app, HDC hdc) {
             SetTextColor(hdc, ZI_MUTED);
             DrawTextW(hdc, L"No preview", -1, &image, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
-        if (app->file_mark[i]) {
+        if (app->source_server && app->mirror_locked) {
+            int frame = zi19_frame(file->orphan, app->file_mark[i]);
+            COLORREF color = 0;
+
+            if (frame == ZI19_FRAME_RED) {
+                color = RGB(196, 32, 32);
+            } else if (frame == ZI19_FRAME_PURPLE) {
+                color = RGB(142, 36, 170);
+            } else if (frame == ZI19_FRAME_GREEN) {
+                color = RGB(24, 150, 72);
+            }
+            if (color) {
+                HPEN pen = CreatePen(PS_SOLID, 3, color);
+                HGDIOBJ old = SelectObject(hdc, pen);
+                HGDIOBJ brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+                Rectangle(hdc, image.left + 1, image.top + 1, image.right - 1, image.bottom - 1);
+                SelectObject(hdc, brush);
+                SelectObject(hdc, old);
+                DeleteObject(pen);
+            }
+        } else if (app->file_mark[i]) {
             HGDIOBJ old = SelectObject(hdc, app->tool_pen);
             HGDIOBJ brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
             Rectangle(hdc, image.left + 1, image.top + 1, image.right - 1, image.bottom - 1);

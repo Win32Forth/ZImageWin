@@ -14,6 +14,35 @@ static int g_has_pin;
 static volatile LONG g_busy;
 static volatile LONG g_alive;
 static int g_lock_ready;
+static wchar_t g_host[64];
+
+static const wchar_t *zi_host(void) {
+    return g_host[0] ? g_host : ZI_HELPER_HOST;
+}
+
+static int zi_default_host(void) {
+    return _wcsicmp(zi_host(), ZI_HELPER_HOST) == 0;
+}
+
+static int zi_host_file_ok(const wchar_t *host) {
+    const wchar_t *p;
+
+    if (!host || !host[0] || wcslen(host) > 60) {
+        return 0;
+    }
+    for (p = host; *p; p++) {
+        if ((*p >= L'0' && *p <= L'9') || (*p >= L'A' && *p <= L'Z') || (*p >= L'a' && *p <= L'z') ||
+            *p == L'.' || *p == L'-' || *p == L'_') {
+            continue;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+static void zi_say(wchar_t *dest, size_t cap, const wchar_t *rest) {
+    swprintf_s(dest, cap, L"%s   %s", zi_host(), rest);
+}
 
 static void zi_sha256(const unsigned char *data, size_t len, unsigned char out[32]) {
     BCRYPT_ALG_HANDLE alg = NULL;
@@ -120,17 +149,29 @@ static void zi_config_path(wchar_t *path, size_t cap) {
 }
 
 /* The bearer file is the DPAPI blob. The token is never written as text. */
-static int zi_auth_path(wchar_t *path, size_t cap) {
+static int zi_auth_named(wchar_t *path, size_t cap, const wchar_t *leaf) {
     wchar_t *local = NULL;
 
     if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &local)) && local) {
         swprintf_s(path, cap, L"%s\\ZImageWin", local);
         CreateDirectoryW(path, NULL);
-        swprintf_s(path, cap, L"%s\\ZImageWin\\helper.auth", local);
+        swprintf_s(path, cap, L"%s\\ZImageWin\\%s", local, leaf);
         CoTaskMemFree(local);
         return 1;
     }
     return 0;
+}
+
+static int zi_auth_path(wchar_t *path, size_t cap) {
+    wchar_t leaf[96];
+    const wchar_t *host = zi_host();
+
+    if (zi_host_file_ok(host)) {
+        swprintf_s(leaf, 96, L"helper.%s.auth", host);
+    } else {
+        wcscpy_s(leaf, 96, L"helper.auth");
+    }
+    return zi_auth_named(path, cap, leaf);
 }
 
 static int zi_save_bearer(const char *token) {
@@ -158,6 +199,12 @@ static int zi_save_bearer(const char *token) {
         CloseHandle(file);
         if (!ok) {
             DeleteFileW(path);
+        } else if (zi_default_host()) {
+            wchar_t legacy[MAX_PATH];
+
+            if (zi_auth_named(legacy, MAX_PATH, L"helper.auth") && _wcsicmp(legacy, path) != 0) {
+                CopyFileW(path, legacy, FALSE);
+            }
         }
     }
     if (out.pbData && out.cbData) {
@@ -187,6 +234,9 @@ static int zi_load_bearer(char *token, size_t cap) {
         return 0;
     }
     file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE && zi_default_host() && zi_auth_named(path, MAX_PATH, L"helper.auth")) {
+        file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
     if (file == INVALID_HANDLE_VALUE) {
         return 0;
     }
@@ -230,57 +280,137 @@ static int zi_hex_value(wchar_t ch) {
     return -1;
 }
 
+static int zi_parse_pin(const wchar_t *text, unsigned char pin[32]) {
+    int i;
+
+    if (!text || wcslen(text) < 64) {
+        return 0;
+    }
+    for (i = 0; i < 32; i++) {
+        int hi = zi_hex_value(text[i * 2]);
+        int lo = zi_hex_value(text[i * 2 + 1]);
+        if (hi < 0 || lo < 0) {
+            return 0;
+        }
+        pin[i] = (unsigned char)((hi << 4) | lo);
+    }
+    return 1;
+}
+
 static void zi_load_pin(void) {
     wchar_t path[MAX_PATH];
+    wchar_t key[80];
     FILE *file;
-    wchar_t line[128];
+    wchar_t line[192];
+    unsigned char specific[32];
+    unsigned char legacy[32];
+    int has_specific = 0;
+    int has_legacy = 0;
 
     g_has_pin = 0;
     ZeroMemory(g_pin, sizeof g_pin);
+    swprintf_s(key, 80, L"pin.%s=", zi_host());
     zi_config_path(path, MAX_PATH);
     if (_wfopen_s(&file, path, L"rt") != 0 || !file) {
         return;
     }
-    while (fgetws(line, 128, file)) {
-        unsigned char pin[32];
-        int i;
-        if (wcsncmp(line, L"pin=", 4) != 0) {
-            continue;
+    while (fgetws(line, 192, file)) {
+        size_t n = wcslen(line);
+        while (n > 0 && (line[n - 1] == L'\n' || line[n - 1] == L'\r')) {
+            line[--n] = L'\0';
         }
-        if (wcslen(line) < 4 + 64) {
-            continue;
-        }
-        for (i = 0; i < 32; i++) {
-            int hi = zi_hex_value(line[4 + i * 2]);
-            int lo = zi_hex_value(line[4 + i * 2 + 1]);
-            if (hi < 0 || lo < 0) {
-                break;
-            }
-            pin[i] = (unsigned char)((hi << 4) | lo);
-        }
-        if (i == 32) {
-            memcpy(g_pin, pin, 32);
-            g_has_pin = 1;
+        if (wcsncmp(line, key, wcslen(key)) == 0 && zi_parse_pin(line + wcslen(key), specific)) {
+            has_specific = 1;
+        } else if (wcsncmp(line, L"pin=", 4) == 0 && zi_parse_pin(line + 4, legacy)) {
+            has_legacy = 1;
         }
     }
     fclose(file);
+    if (has_specific) {
+        memcpy(g_pin, specific, 32);
+        g_has_pin = 1;
+    } else if (has_legacy && zi_default_host()) {
+        memcpy(g_pin, legacy, 32);
+        g_has_pin = 1;
+    }
 }
 
 static void zi_save_pin(const unsigned char pin[32]) {
     wchar_t path[MAX_PATH];
+    wchar_t key[80];
+    wchar_t kept[24][192];
+    int kept_n = 0;
+    int wrote_specific = 0;
+    int wrote_legacy = 0;
     FILE *file;
     int i;
 
+    swprintf_s(key, 80, L"pin.%s=", zi_host());
     zi_config_path(path, MAX_PATH);
+    if (_wfopen_s(&file, path, L"rt") == 0 && file) {
+        wchar_t line[192];
+
+        while (fgetws(line, 192, file) && kept_n < 24) {
+            size_t n = wcslen(line);
+            while (n > 0 && (line[n - 1] == L'\n' || line[n - 1] == L'\r')) {
+                line[--n] = L'\0';
+            }
+            if (wcsncmp(line, L"host=", 5) == 0 || wcsncmp(line, L"port=", 5) == 0) {
+                continue;
+            }
+            if (wcsncmp(line, key, wcslen(key)) == 0 || wcsncmp(line, L"pin=", 4) == 0) {
+                continue;
+            }
+            if (line[0]) {
+                wcscpy_s(kept[kept_n], 192, line);
+                kept_n++;
+            }
+        }
+        fclose(file);
+    }
     if (_wfopen_s(&file, path, L"wt") != 0 || !file) {
         return;
     }
-    fwprintf(file, L"host=%s\nport=%d\npin=", ZI_HELPER_HOST, ZI_HELPER_PORT);
+    fwprintf(file, L"host=%s\nport=%d\n", zi_host(), ZI_HELPER_PORT);
+    for (i = 0; i < kept_n; i++) {
+        if (wcsncmp(kept[i], L"pin.", 4) == 0) {
+            fwprintf(file, L"%s\n", kept[i]);
+            wrote_specific = wrote_specific || wcsncmp(kept[i], key, wcslen(key)) == 0;
+        }
+    }
+    fwprintf(file, L"%s", key);
     for (i = 0; i < 32; i++) {
         fwprintf(file, L"%02x", pin[i]);
     }
     fwprintf(file, L"\n");
+    wrote_specific = 1;
+    if (zi_default_host()) {
+        fwprintf(file, L"pin=");
+        for (i = 0; i < 32; i++) {
+            fwprintf(file, L"%02x", pin[i]);
+        }
+        fwprintf(file, L"\n");
+        wrote_legacy = 1;
+    }
+    (void)wrote_specific;
+    (void)wrote_legacy;
     fclose(file);
+}
+
+void zi_helper_set_host(const wchar_t *host) {
+    const wchar_t *next = (host && host[0]) ? host : ZI_HELPER_HOST;
+
+    if (wcscmp(g_host, next) == 0 && g_host[0]) {
+        return;
+    }
+    wcscpy_s(g_host, 64, next);
+    if (g_lock_ready) {
+        EnterCriticalSection(&g_pin_lock);
+        zi_load_pin();
+        LeaveCriticalSection(&g_pin_lock);
+    } else {
+        zi_load_pin();
+    }
 }
 
 void zi_helper_init(void) {
@@ -289,6 +419,9 @@ void zi_helper_init(void) {
         g_lock_ready = 1;
     }
     g_alive = 1;
+    if (!g_host[0]) {
+        wcscpy_s(g_host, 64, ZI_HELPER_HOST);
+    }
     zi_load_pin();
 }
 
@@ -324,11 +457,27 @@ static int zi_json_bool(const char *json, const char *key) {
     return value && strncmp(value, "true", 4) == 0;
 }
 
-static void zi_offline(ZiHelperNote *note, const wchar_t *text) {
+static void zi_offline(ZiHelperNote *note, const wchar_t *rest) {
     note->online = 0;
     note->library_ok = 0;
     note->safe = 0;
-    wcscpy_s(note->line, 192, text);
+    note->version[0] = 0;
+    zi_say(note->line, 192, rest);
+}
+
+static void zi_json_quoted(const char *json, const char *key, char *dest, size_t cap) {
+    const char *value = zi_json_value(json, key);
+    size_t i = 0;
+
+    dest[0] = 0;
+    if (!value || *value != '"' || cap < 2) {
+        return;
+    }
+    value++;
+    while (*value && *value != '"' && i + 1 < cap) {
+        dest[i++] = *value++;
+    }
+    dest[i] = 0;
 }
 
 static int zi_read_body(HINTERNET request, char *body, DWORD cap) {
@@ -359,12 +508,12 @@ static int zi_pin_ok(HINTERNET request, ZiHelperNote *note) {
     int ok = 0;
 
     if (!WinHttpQueryOption(request, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &cert, &size) || !cert) {
-        zi_offline(note, L"192.168.1.147   The helper certificate could not be read.");
+        zi_offline(note, L"The helper certificate could not be read.");
         return 0;
     }
     if (!zi_spki_pin(cert->pbCertEncoded, cert->cbCertEncoded, pin)) {
         CertFreeCertificateContext(cert);
-        zi_offline(note, L"192.168.1.147   The helper certificate could not be read.");
+        zi_offline(note, L"The helper certificate could not be read.");
         return 0;
     }
     EnterCriticalSection(&g_pin_lock);
@@ -381,7 +530,7 @@ static int zi_pin_ok(HINTERNET request, ZiHelperNote *note) {
     LeaveCriticalSection(&g_pin_lock);
     CertFreeCertificateContext(cert);
     if (!ok) {
-        zi_offline(note, L"192.168.1.147   Helper certificate changed. Pair again.");
+        zi_offline(note, L"Helper certificate changed. Pair again.");
     }
     return ok;
 }
@@ -397,7 +546,7 @@ static HINTERNET zi_open(HINTERNET *session, HINTERNET *connect, const wchar_t *
     }
     WinHttpSetTimeouts(*session, 4000, 4000, 4000, 8000);
     WinHttpSetOption(*session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
-    *connect = WinHttpConnect(*session, ZI_HELPER_HOST, ZI_HELPER_PORT, 0);
+    *connect = WinHttpConnect(*session, zi_host(), ZI_HELPER_PORT, 0);
     if (!*connect) {
         return NULL;
     }
@@ -427,7 +576,7 @@ int zi_helper_fetch(ZiHelperNote *note) {
     ZeroMemory(note, sizeof *note);
     request = zi_open(&session, &connect, L"GET", L"/v1/health");
     if (!request || !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, NULL, 0, 0, 0) || !WinHttpReceiveResponse(request, NULL)) {
-        zi_offline(note, L"192.168.1.147   Helper offline. Open DSM Task Scheduler and confirm the boot task still runs zimage-helper.");
+        zi_offline(note, L"Helper offline. Open DSM Task Scheduler and confirm the boot task still runs zimage-helper.");
         zi_close(request, connect, session);
         return 0;
     }
@@ -437,27 +586,34 @@ int zi_helper_fetch(ZiHelperNote *note) {
         return 0;
     }
     if (status != 200 || !zi_read_body(request, body, sizeof body)) {
-        zi_offline(note, L"192.168.1.147   Helper offline. Open DSM Task Scheduler and confirm the boot task still runs zimage-helper.");
+        zi_offline(note, L"Helper offline. Open DSM Task Scheduler and confirm the boot task still runs zimage-helper.");
         zi_close(request, connect, session);
         return 0;
     }
     zi_close(request, connect, session);
     state = zi_json_value(body, "status");
+    zi_json_quoted(body, "helperVersion", note->version, sizeof note->version);
     note->library_ok = zi_json_bool(body, "libraryRootOK");
     note->safe = zi_json_bool(body, "manualOpsClear") && zi_json_bool(body, "reorgSafeToReboot") && zi_json_bool(body, "trimSafeToReboot");
     if (state && strncmp(state, "\"ok\"", 4) == 0 && note->library_ok) {
+        wchar_t rest[160];
+
         note->online = 1;
-        wcscpy_s(note->line, 192, note->safe
-            ? L"192.168.1.147   Helper online. Safe to reboot."
-            : L"192.168.1.147   Helper online. Not safe to reboot.");
+        if (note->version[0]) {
+            swprintf_s(rest, 160, L"Helper %hs online. %s", note->version,
+                       note->safe ? L"Safe to reboot." : L"Not safe to reboot.");
+        } else {
+            wcscpy_s(rest, 160, note->safe ? L"Helper online. Safe to reboot." : L"Helper online. Not safe to reboot.");
+        }
+        zi_say(note->line, 192, rest);
         return 1;
     }
     if (state && strncmp(state, "\"library_unavailable\"", 21) == 0) {
         note->online = 1;
-        wcscpy_s(note->line, 192, L"192.168.1.147   Helper online. The library folder is not available.");
+        zi_say(note->line, 192, L"Helper online. The library folder is not available.");
         return 1;
     }
-    zi_offline(note, L"192.168.1.147   Helper offline. Open DSM Task Scheduler and confirm the boot task still runs zimage-helper.");
+    zi_offline(note, L"Helper offline. Open DSM Task Scheduler and confirm the boot task still runs zimage-helper.");
     return 0;
 }
 
@@ -541,7 +697,7 @@ int zi_helper_pair(const wchar_t *library_root, wchar_t *message, size_t cap) {
     }
     request = zi_open(&session, &connect, L"POST", L"/v1/pair/claim");
     if (!request) {
-        wcscpy_s(message, cap, L"192.168.1.147   Helper offline.");
+        zi_say(message, cap, L"Helper offline.");
         zi_close(request, connect, session);
         SecureZeroMemory(token, sizeof token);
         return 0;
@@ -555,17 +711,17 @@ int zi_helper_pair(const wchar_t *library_root, wchar_t *message, size_t cap) {
         SecureZeroMemory(header, sizeof header);
     }
     if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, token, (DWORD)strlen(token), (DWORD)strlen(token), 0) || !WinHttpReceiveResponse(request, NULL)) {
-        wcscpy_s(message, cap, L"192.168.1.147   Helper offline.");
+        zi_say(message, cap, L"Helper offline.");
     } else {
         ZiHelperNote pin_note;
         ZeroMemory(&pin_note, sizeof pin_note);
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size, WINHTTP_NO_HEADER_INDEX);
         if (!zi_pin_ok(request, &pin_note)) {
-            wcscpy_s(message, cap, L"192.168.1.147   Helper certificate changed. Pair again.");
+            zi_say(message, cap, L"Helper certificate changed. Pair again.");
         } else if (status == 204) {
             /* Keep the posted token. A 409 is a different token and is not saved. */
             zi_save_bearer(token);
-            wcscpy_s(message, cap, L"Paired with the helper at 192.168.1.147.");
+            zi_say(message, cap, L"Paired with the helper.");
             ok = 1;
         } else if (status == 409) {
             wcscpy_s(message, cap, L"The helper is already paired. Read the saved token from the PhotoVideoAudio folder.");

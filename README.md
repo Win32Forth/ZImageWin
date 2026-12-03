@@ -1,27 +1,27 @@
-# ZImager 1.8.6.1 for Windows
+# ZImager 1.9.2 for Windows
 
-ZImager 1.8.6.1 is the app. The photograph tools match the Mac 1.8.6 app in the sibling `ZImage` tree. This Windows build adds the folder-column layout, the Tone button order, and Help, About ZImager. One window. Disk is the editor. Server is the library. The original photograph is left where it is.
+ZImager 1.9.2 is the app. The photograph tools match the Mac 1.9.2 app in the sibling `ZImage` tree. One window. Disk is the editor. Server is the library. The original photograph is left where it is.
 
-Assembly identity is `Win32Forth.ZImager` 1.8.6.1. File version and product version are both 1.8.6.1. The installers are `dist\ZImager-1.8.6.1-arm64.exe` and `dist\ZImager-1.8.6.1-x64.exe`. A `.zimg` file stays schema 1 and writes `appVersion` `1.0.0`, the same envelope the Mac writes. Grades are linear sRGB on the CPU. Windows 10 and Windows 11 are the two targets, on ARM64 and on x64. Both builds compile the same C sources.
+Assembly identity is `Win32Forth.ZImager` 1.9.2.0. The file version is 1.9.2.0 and the product version is 1.9.2. The installers are `dist\ZImager-1.9.2-arm64.exe` and `dist\ZImager-1.9.2-x64.exe`. A `.zimg` file stays schema 1 and writes `appVersion` `1.0.0`, the same envelope the Mac writes. Grades are linear sRGB on the CPU. Windows 10 and Windows 11 are the two targets, on ARM64 and on x64. Both builds compile the same C sources.
 
-The NAS helper stays the Go program already installed with the library. This tree does not build it and the installer does not ship it.
+The Linux helper binaries are built from the Mac tree's `Helper` folder. This PC does not have Go, so they are not beside `ZImager.exe`. Update Helper says so and does not replace a helper that is already listening.
 
 ## Do not use yet
 
 Reorganize, Review, and Duplicates can lose photos. The Events and Reorganize buttons are hidden. Leave Review and Duplicates alone. Do not press Start, Pause, Continue, Find duplicates, or Delete all duplicates.
 
-Server Move, Organize, Clean, Rescan, and Rename show a notice and leave the library where it is. Delete ALL, on `Photos/_Removed` only, asks "Are you sure, all _Removed photos will be deleted from the server?" Yes deletes the files in that folder through the share and leaves the folder. That button was not pressed in this build's tests.
+Server Move, Organize, Clean, and Rename run after the same confirm the disk actions use. Rescan asks the helper for the page on screen and does not fall back to a full folder walk. Delete ALL, on `Photos/_Removed` only, asks "Are you sure, all _Removed photos will be deleted from the server?" Yes deletes the files in that folder through the share and leaves the folder. `Photos/_RemovedExtra` is left alone. That button was not pressed in this build's tests.
 
 ## Install
 
 Use the installer that matches the PC:
 
-- `dist\ZImager-1.8.6.1-arm64.exe` on ARM64 Windows
-- `dist\ZImager-1.8.6.1-x64.exe` on x64 Windows
+- `dist\ZImager-1.9.2-arm64.exe` on ARM64 Windows
+- `dist\ZImager-1.9.2-x64.exe` on x64 Windows
 
 Each installer is per user. It does not ask for an administrator password. ZImager.exe lands in `%LOCALAPPDATA%\Programs\ZImager-ARM64` or `%LOCALAPPDATA%\Programs\ZImager-x64`, with a Start menu shortcut named ZImager ARM64 or ZImager x64. The desktop icon task is offered and left unchecked.
 
-Uninstall removes the program. Edits, the helper pin, and the last folder stay in `%LOCALAPPDATA%\ZImageWin`. The 1.0.0 and 1.8.6 installers remain in `dist` for those releases.
+Uninstall removes the program. Edits, the helper pin, the saved servers, and the last folder stay in `%LOCALAPPDATA%\ZImageWin`. The 1.0.0, 1.8.6, and 1.8.6.1 installers remain in `dist` for those releases.
 
 ## Build
 
@@ -35,7 +35,7 @@ build-test-x64.bat
 Install\build-installers.bat
 ```
 
-`build.bat` writes `build\arm64\ZImager.exe`. `build-x64.bat` writes `build\x64\ZImager.exe`. The two test scripts compile the grade checks in `src\features.c` and print `ok`. File properties say 1.8.6.1. The embedded manifest says 1.8.6.1. `Install\build-installers.bat` reads those two programs and writes the 1.8.6.1 installers.
+`build.bat` writes `build\arm64\ZImager.exe`. `build-x64.bat` writes `build\x64\ZImager.exe`. The two test scripts compile the grade checks in `src\features.c` and the 1.9.2 decisions in `src\level19.c`. On x64 the test prints `ok`. File properties say file version 1.9.2.0 and product version 1.9.2. The embedded manifest says 1.9.2.0. `Install\build-installers.bat` reads those two programs and writes the 1.9.2 installers.
 
 ## Changes since 1.0.0
 
@@ -63,7 +63,9 @@ These are the Mac 1.7.1 through 1.8.6 additions now in this Windows build, plus 
 
 1.8.6.1. The Folder column matches the Mac stack and scrolls on its own. When a Photos folder has more than one page, the page panel is first. Its title is the still count, "N photos", or "Counting photos…" while the list is walking. The range is "201–400 of 1,842", with an en dash, and the total is left off while counting. First and Prev 200 share a row. Next 200 and Last share the next. Preview follows, then Date. Photos also has Move, Merge, and Build previews. Review keeps Preview, Date, and Set date. Duplicates keeps its own side panel. Events and Reorganize skip this stack. Each panel starts open. The disclosure sits at the right of the title, and the title starts a short space in from the left. Open points down. Collapsed points up. The folder-tree chevron stays on the left of the folder name.
 
-Preview fits the selected still in the well, at most 180 dip tall. With nothing ready the well says "Loading preview" or "No preview is stored for this file." Date lists the catalog facts, the path date, and the header lines. With nothing selected it says "Select a file to see its preview and the date stored for it." On Server Photos and Review the field cue is "YYYY-MM-DD or year" and the button is Set date. Organize and Clean are stacked under that on Server Photos. Each shows its confirmed-run notice. Disk Date lists the facts and has no field.
+Preview fits the selected still in the well, at most 180 dip tall. With nothing ready the well says "Loading preview" or "No preview is stored for this file." Date lists the catalog facts, the path date, and the header lines. With nothing selected it says "Select a file to see its preview and the date stored for it." On Server Photos and Review the field cue is "YYYY-MM-DD or year" and the button is Set date. Organize and Clean are stacked under that on Server Photos. On a mirror those buttons stay off. Disk Date lists the facts and has no field.
+
+1.9.2. The server menu keeps more than one library, can link a main and a mirror, and can copy missing files onto the mirror. A mirror photo that is not on the main server has a red border. Selected orphans are purple. Other selected mirror photos are green. Recover and Discard apply to orphans. Edit in Library opens the photograph on the main server. Rescan asks the helper for the page on screen.
 
 Find, Clear filter, Rescan, the path with the still count, and Delete ALL sit on the center header. Server Photos and Review use two rows: the tools, then Preview size. Disk uses one row: Preview size, the folder name, the name field, Find, and Clear filter. On `Photos\_Removed` the name field, Find, and Clear filter are replaced by Delete ALL. While a merge preview is open, that preview replaces the grid, header included. The picture is on black. Fit and 100% sit at the left of the strip above it. The side button reads Preview until the join is open, then Merge. Merge stays off until both stills are read. Horizontal and Vertical choose the axis, and while the preview is open they retarget it. The panel says "Option-click". That click is Alt-click.
 
@@ -99,15 +101,15 @@ The right column in Folder view is 280 dip wide and scrolls on its own. On Disk,
 
 Preview shows the selected still fitted in the well, at most 180 dip tall. Nothing ready shows "Loading preview" or "No preview is stored for this file."
 
-On Disk, Date lists the facts for the selected file. With nothing selected it says "Select a file to see its preview and the date stored for it." Set date, Organize, and Clean are on the Server Photos Date panel. Those buttons show "Organize on the server is left for a confirmed run." and "Clean on the server is left for a confirmed run." The local organize routine stays in the program for a later confirmed run. It reads the page on screen. A photo with no date goes to `Photos\_Review` under the tree root. A dated photo goes to `Photos\YYYY\YYYY-MM-DD`. A photo already in that year and day folder stays. A moved photo that matches another file of the same size leaves a 250-pixel JPEG in `Photos\_Duplicates`. Later pages are left where they are. The question it asks is "Organize the photos on this page into year and day folders?" The local clean asks "Delete empty folders and junk files in this folder?" Yes deletes Thumbs.db, ehthumbs.db, desktop.ini, .DS_Store, and AppleDouble `._` files, then a folder that has nothing else. The starting folder stays. A reparse point is left in place.
+On Disk, Date lists the facts for the selected file. With nothing selected it says "Select a file to see its preview and the date stored for it." Set date, Organize, and Clean are on the Server Photos Date panel. On a mirror they stay off. Organize reads the page on screen. A photo with no date goes to `Photos\_Review` under the tree root. A dated photo goes to `Photos\YYYY\YYYY-MM-DD`, or to `Photos\YYYY\YYYY-MM-DD description` when that is the only folder for the day. A photo already in a matching day folder stays. Two folders for the same day leave the photo where it is. A moved photo that matches another file of the same size leaves a 250-pixel JPEG in `Photos\_Duplicates`. Later pages are left where they are. The question it asks is "Organize the photos on this page into year and day folders?" Clean asks "Delete empty folders and junk files in this folder?" Yes deletes Thumbs.db, ehthumbs.db, desktop.ini, .DS_Store, and AppleDouble `._` files, then a folder that has nothing else. The starting folder stays. A reparse point is left in place.
 
-Move sits between Date and Merge. The caption is "Move selected files to specified Folder". The checkbox "Sub-folder of this folder" starts unchecked. Unchecked, the named folder is created under the opened tree root. Checked, it is created inside the folder on screen. A file already in the destination stays. The same name becomes name-2. The names `_Removed`, `_Duplicates`, and `_Review` are refused. The tree reloads. Server Move says "Move on the server is left for a confirmed run."
+Move sits between Date and Merge. The caption is "Move selected files to specified Folder". The checkbox "Sub-folder of this folder" starts unchecked. Unchecked, the named folder is created under the opened tree root. Checked, it is created inside the folder on screen. A file already in the destination stays. The same name becomes name-2. The names `_Removed`, `_Duplicates`, and `_Review` are refused. The tree reloads. Server Move uses the same rules. On the main server the matching mirror path is renamed with it. A mirror server does not move photos.
 
 Merge joins exactly two stills from the same folder. Horizontal or Vertical. The first clicked marked still is left or top when the anchor and the selection are two different marked stills. Otherwise the two marked stills are used in index order. Any other count says "Select two stills from this folder." The side button reads Preview until the join is open, then Merge. Merge stays off until both stills are read. Preview starts flush and replaces the grid. The picture is on black. Arrow keys, including Shift-arrow, move the second photo one pixel. Click zooms in. The panel says "Option-click". That click is Alt-click, and it zooms out and stops at fit. Space-drag moves the whole picture. Fit and 100% sit at the left of the strip above the picture. 100% is one image pixel per point, centered on the seam, and a second click recenters. Changing Horizontal or Vertical while the preview is open retargets that axis. Cancel writes nothing. An overlap is blended. A gap stays black. A slide past the edge fills the clear band from the nearest pixels. The file is an 8-bit TIFF named `{first}-{second}.tiff` in that folder. A taken name becomes `{name}-2.tiff` through `{name}-999.tiff`. The originals stay. A join that would pass about 40 million pixels is scaled, and the notice says so.
 
 Right-click a thumbnail. A still offers Edit Image, Show in Explorer, Open In, Copy settings, Paste settings, and a size line. A video offers Open, Play, Show in Explorer, Open With, the same copy and paste lines, and the size line. Play opens the in-app player. Open and Open With stay with the shell. After a merge preview is closed, Rename changes the clicked file's name in the same folder. Rename is hidden while the preview is up. An empty name, `.`, `..`, a slash, a colon, or a name the file system will not take is refused. A capitalization-only change is allowed. Paste keeps each destination crop. When the clicked file is already marked, paste applies to every marked still. Ctrl+right-click toggles the mark and leaves the menu closed. Image-view right-click zooms out, and is set aside while Select is armed.
 
-Right-click a folder in the tree and choose Rename. Photos, `Photos\_Removed`, `Photos\_Duplicates`, and `Photos\_Review` keep their names. A Disk folder is renamed on this PC. The helper is not called. Server Rename says "Rename on the server is left for a confirmed run."
+Right-click a folder in the tree and choose Rename. Photos, `Photos\_Removed`, `Photos\_Duplicates`, and `Photos\_Review` keep their names. A Disk folder is renamed on this PC. A server rename also tells the helper, then writes the same name onto the mirror share. A mirror server does not rename.
 
 When the folder is `Photos\_Removed`, Find and Clear are replaced by Delete ALL. `Photos\_RemovedExtra` is left alone.
 
@@ -195,8 +197,16 @@ Photos uses the same folder grid and the same right-column stack as Disk, and ad
 
 While Server is selected, the toolbar shows the helper's current pass to the right of Server, for example "Making previews" or "Hashing previews". An empty phase hides the line. That read repeats every 10 seconds and does not start a scan. The health sentence stays in the center of an empty grid, for example "192.168.1.147   Helper online. Safe to reboot." Disk hides the pass line.
 
-Organize, Clean, Rescan, Move, and Rename on Server show "… is left for a confirmed run." and do not call the helper. The client can build the page-rescan, rename, and confirm JSON. Those routes were not sent. Rescan does not show a progress bar because it does not start. This program does not open the catalog database.
+The three-bar menu keeps more than one server. Add Server asks for a library folder and the helper address. Each server keeps its own certificate pin. The saved pin for 192.168.1.147 is still read from `pin=` in `helper.ini`. Update Helper and Uninstall Helper run only after TCP port 8742 on that server refuses a connection. Uninstall removes the helper programs and VERSION and leaves the catalog, photos, config, and token. Forget Server removes that server from this PC. The photos stay.
+
+Mirror Setup names one main and one mirror. Start mirroring copies each missing or different-size file under `Photos`, one file at a time, into the same relative path. Progress is `.zimage/mirror-progress.json` on the mirror. Quit and the next Start continue. Unlink leaves both libraries and clears that place. A file only on the mirror shows a red border, purple when it is also selected. Other selected photos on the mirror are green. Recover copies an orphan to the main server. Discard photo moves it to `Photos\_Removed` on the mirror only.
+
+On the mirror, date changes, move, merge, rename, save, paste, select, crop, undo, and redo stay off. Spectrum stays, with the handles locked. History stays. Build previews, export, and print stay. Edit in Library opens that photo on the main server.
+
+Organize matches a folder under `Photos\YYYY` named `YYYY-MM-DD` or that date, a space, and a description. A photo already in that folder stays. Two folders for the same day leave the photo where it is. An undated still goes to `Photos\_Review`. A same-size neighbor leaves a preview JPEG in `Photos\_Duplicates`.
+
+Rescan sends `POST /v1/folders/rescan-page` for the page on screen. It does not start a full folder walk when the helper has no page route. Rename on the main server sends the catalog rename, then writes the same name onto the mirror share. This program does not open the catalog database.
 
 ## Limits
 
-Grades are linear sRGB on the CPU. TIFF and PNG are 8-bit. There is no DNG writer. An X3F opens the embedded JPEG. The Sigma sensor converter is not in this build. Object removal is absent. Graded video playback is silent. Disk Organize reads the page on screen. A PDF page opens on one click of its thumbnail. The window was not launched for the 1.8.6.1 update. The grade checks in `src\features.c` were compiled and printed `ok` on ARM64 and on x64. No helper route that changes the library was sent. The NAS helper binary was left where it is.
+Grades are linear sRGB on the CPU. TIFF and PNG are 8-bit. There is no DNG writer. An X3F opens the embedded JPEG. The Sigma sensor converter is not in this build. Object removal is absent. Graded video playback is silent. Disk Organize reads the page on screen. A PDF page opens on one click of its thumbnail. The window was not launched for the 1.9.2 update. The grade checks and the 1.9.2 decisions printed `ok` on x64. The ARM64 test compiled and was not run on this PC. No helper route that changes the library was sent. The NAS helper binary was left where it is. Start mirroring was not clicked.

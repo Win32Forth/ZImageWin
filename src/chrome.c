@@ -4,6 +4,7 @@
 #include "folders.h"
 #include "grid.h"
 #include "library.h"
+#include "servers.h"
 #include "tone.h"
 
 #include <stdio.h>
@@ -209,19 +210,20 @@ static void zi_layout_viewbar(ZiApp *app, HDC hdc) {
     x += seg_w + zi_px(app, 18);
 
     {
-        int can_turn = zi_editor_can_rotate(app);
+        int locked = zi_servers_blocks_edit(app);
+        int can_turn = zi_editor_can_rotate(app) && !locked;
         int can_out = zi_editor_can_export(app);
 
         zi_place_button(app, hdc, &x, y, h, limit, ZI_ID_ROT_LEFT, can_turn, 0, L"Rotate left");
         zi_place_button(app, hdc, &x, y, h, limit, ZI_ID_ROT_RIGHT, can_turn, 0, L"Rotate right");
         if (folder) {
-            zi_place_button(app, hdc, &x, y, h, limit, ZI_ID_FOLDER_PASTE, zi_editor_can_paste(app), 0, L"Paste settings");
+            zi_place_button(app, hdc, &x, y, h, limit, ZI_ID_FOLDER_PASTE, zi_editor_can_paste(app) && !locked, 0, L"Paste settings");
             zi_place_button(app, hdc, &x, y, h, limit, ZI_ID_FOLDER_EXPORT, can_out, 0, L"Export");
             zi_place_button(app, hdc, &x, y, h, limit, ZI_ID_FOLDER_PRINT, can_out, 0, L"Print");
         } else {
             const wchar_t *names[] = { L"Select", L"Crop", L"Export", L"Print" };
             int ids[] = { ZI_ID_SELECT, ZI_ID_CROP, ZI_ID_EXPORT, ZI_ID_PRINT };
-            int enabled[] = { zi_editor_has_photo(app), zi_editor_can_crop(app), can_out, can_out };
+            int enabled[] = { zi_editor_has_photo(app) && !locked, zi_editor_can_crop(app) && !locked, can_out, can_out };
             int selected[] = { app->select_tool, 0, 0, 0 };
             int widths[4];
             int total = 0;
@@ -648,7 +650,7 @@ static void zi_layout_touchup(ZiApp *app, const RECT *column, int body_top) {
     int right = column->right - inset;
     int width;
     int cursor = body_top + zi_px(app, 4);
-    int ready = app->photo && !app->photo_failed;
+    int ready = app->photo && !app->photo_failed && !(app->source_server && app->mirror_locked);
     int busy = app->touch_busy;
     int hint_px = app->touch_hint_px > 0 ? app->touch_hint_px : zi_px(app, 32);
     const wchar_t *hint = zi_touch_hint(app);
@@ -1150,13 +1152,13 @@ static void zi_layout_folder_tools(ZiApp *app, HDC hdc) {
         if (zi_library_date_visible(app)) {
             app->date_field = zi_row(left, y, width, row_h);
             y += row_h + gap;
-            zi_add(app, ZI_ID_SET_DATE, 0, 1, 0, zi_row(left, y, width, row_h), L"Set date");
+            zi_add(app, ZI_ID_SET_DATE, 0, !zi_servers_blocks_edit(app), 0, zi_row(left, y, width, row_h), L"Set date");
             y += row_h;
             if (app->source_server && app->library_section == 0) {
                 y += gap;
-                zi_add(app, ZI_ID_ORGANIZE, 0, 1, 0, zi_row(left, y, width, row_h), L"Organize");
+                zi_add(app, ZI_ID_ORGANIZE, 0, !zi_servers_blocks_edit(app), 0, zi_row(left, y, width, row_h), L"Organize");
                 y += row_h + gap;
-                zi_add(app, ZI_ID_CLEAN_DATE, 0, 1, 0, zi_row(left, y, width, row_h), L"Clean");
+                zi_add(app, ZI_ID_CLEAN_DATE, 0, !zi_servers_blocks_edit(app), 0, zi_row(left, y, width, row_h), L"Clean");
                 y += row_h;
             }
         }
@@ -1184,10 +1186,10 @@ static void zi_layout_folder_tools(ZiApp *app, HDC hdc) {
             y += gap;
             app->move_field = zi_row(left, y, width, row_h);
             y += row_h + gap;
-            zi_add(app, ZI_ID_MOVE_SUB, 0, 1, app->move_sub, zi_row(left, y, width, row_h),
+            zi_add(app, ZI_ID_MOVE_SUB, 0, !zi_servers_blocks_edit(app), app->move_sub, zi_row(left, y, width, row_h),
                    L"Sub-folder of this folder");
             y += row_h + gap;
-            zi_add(app, ZI_ID_MOVE_GO, 0, 1, 0, zi_row(left, y, width, row_h), L"Move to Folder");
+            zi_add(app, ZI_ID_MOVE_GO, 0, !zi_servers_blocks_edit(app), 0, zi_row(left, y, width, row_h), L"Move to Folder");
             y += row_h;
         }
         y += inset;
@@ -1203,8 +1205,8 @@ static void zi_layout_folder_tools(ZiApp *app, HDC hdc) {
                 : L"The first photo selected is the left or the top. The second is the right or the bottom. Preview shows the join, then Merge saves the TIFF in this folder.";
             zi_add_wrapped(app, left, y, width, intro, hdc);
             y += zi_wrap_height(hdc, app->font, intro, width) + gap;
-            zi_add(app, ZI_ID_MERGE_H, 0, 1, !app->merge_vertical, zi_row(left, y, half, row_h), L"Horizontal");
-            zi_add(app, ZI_ID_MERGE_V, 0, 1, app->merge_vertical, zi_row(left + half + gap, y, width - half - gap, row_h),
+            zi_add(app, ZI_ID_MERGE_H, 0, !zi_servers_blocks_edit(app), !app->merge_vertical, zi_row(left, y, half, row_h), L"Horizontal");
+            zi_add(app, ZI_ID_MERGE_V, 0, !zi_servers_blocks_edit(app), app->merge_vertical, zi_row(left + half + gap, y, width - half - gap, row_h),
                    L"Vertical");
             y += row_h + gap;
             if (zi_merge_pair(app, &first, &second)) {
@@ -1234,11 +1236,11 @@ static void zi_layout_folder_tools(ZiApp *app, HDC hdc) {
                     zi_add(app, ZI_ID_NONE, 6, 0, 0, zi_row(left, y, width, offset_h), g_merge_offset);
                     y += offset_h + gap;
                 }
-                zi_add(app, ZI_ID_MERGE_OK, 0, zi_merge_ready(), 0, zi_row(left, y, half, row_h), L"Merge");
+                zi_add(app, ZI_ID_MERGE_OK, 0, zi_merge_ready() && !zi_servers_blocks_edit(app), 0, zi_row(left, y, half, row_h), L"Merge");
                 zi_add(app, ZI_ID_MERGE_CANCEL, 0, 1, 0, zi_row(left + half + gap, y, width - half - gap, row_h), L"Cancel");
                 y += row_h;
             } else {
-                zi_add(app, ZI_ID_MERGE_OK, 0, first != NULL, 0, zi_row(left, y, width, row_h), L"Preview");
+                zi_add(app, ZI_ID_MERGE_OK, 0, first != NULL && !zi_servers_blocks_edit(app), 0, zi_row(left, y, width, row_h), L"Preview");
                 y += row_h;
             }
         }
@@ -1327,6 +1329,7 @@ static void zi_layout_inspector(ZiApp *app, HDC hdc) {
     int y;
     int i;
     int enabled = app->photo_path[0] && !app->photo_failed;
+    int writes = enabled && !zi_servers_blocks_edit(app);
 
     if (zi_showing_folder(app)) {
         app->inspector_content = view_h;
@@ -1376,9 +1379,9 @@ static void zi_layout_inspector(ZiApp *app, HDC hdc) {
             auto_rc.left = auto_rc.right - zi_px(app, 54);
             auto_rc.top = top;
             auto_rc.bottom = top + button_h;
-            zi_add(app, ZI_ID_FLATTEN, 0, zi_editor_can_flatten(app), 0, flat_rc, L"Flatten");
-            zi_add(app, ZI_ID_AUTO, 0, app->photo && !app->photo_failed, 0, auto_rc, L"Auto");
-            zi_add(app, ZI_ID_RESET, 0, zi_editor_can_reset(app), 0, reset_rc, L"Reset");
+            zi_add(app, ZI_ID_FLATTEN, 0, zi_editor_can_flatten(app) && writes, 0, flat_rc, L"Flatten");
+            zi_add(app, ZI_ID_AUTO, 0, writes, 0, auto_rc, L"Auto");
+            zi_add(app, ZI_ID_RESET, 0, zi_editor_can_reset(app) && writes, 0, reset_rc, L"Reset");
         }
         y += header;
         if (!app->section_open[i]) {
@@ -1395,7 +1398,7 @@ static void zi_layout_inspector(ZiApp *app, HDC hdc) {
             continue;
         }
         if (i == ZI_SEC_CURVE) {
-            zi_layout_curve(app, &column, body_top, enabled);
+            zi_layout_curve(app, &column, body_top, writes);
             continue;
         }
         if (i == 0) {
@@ -1425,14 +1428,14 @@ static void zi_layout_inspector(ZiApp *app, HDC hdc) {
             continue;
         }
         if (i == ZI_SEC_GEOMETRY) {
-            zi_layout_geometry(app, &column, body_top, enabled);
+            zi_layout_geometry(app, &column, body_top, writes);
             continue;
         }
         cursor = body_top + zi_px(app, 4);
         for (s = 0; s < ZI_SLIDER_COUNT; s++) {
             const ZiSliderSpec *spec = zi_slider_spec(s);
             int row_h = zi_px(app, 28);
-            int on = enabled;
+            int on = writes;
 
             if (spec->section != i) {
                 continue;

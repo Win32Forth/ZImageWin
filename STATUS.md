@@ -2,6 +2,14 @@
 
 Newest first. The Mac log is `C:\VSCodeProjects\ZImage\STATUS.md`.
 
+## 2026-12-02 — ZImager 1.9.2
+
+- Status: done
+- Scope: Mac ZImager 1.9.0 through 1.9.2 on the Windows client for ARM64 and x64. File version is 1.9.2.0. Product version is 1.9.2. Manifest is 1.9.2.0. `.zimg` `appVersion` stays `1.0.0`. The schema stays 1.
+- Notes: `build-x64.bat` wrote `build\x64\ZImager.exe` (machine 0x8664, file 1.9.2.0, product 1.9.2). `build.bat` wrote `build\arm64\ZImager.exe` (machine 0xAA64, file 1.9.2.0, product 1.9.2). `build-test-x64.bat` printed `ok`. `build-test.bat` compiled `build\arm64\test_features.exe` (machine 0xAA64). That test was not run here. `Install\build-installers.bat` wrote `dist\ZImager-1.9.2-arm64.exe` (2366281 bytes, SHA-256 `4f8bb765fde1b37cfe67e8edb6828eeffb9ae887229e7513c42a904c90b16838`) and `dist\ZImager-1.9.2-x64.exe` (2442714 bytes, SHA-256 `b9fc72939160e00e2c1642ef06d571cdc46240c5c89870bc77396bd4c4ef0ca7`). The 1.0.0, 1.8.6, and 1.8.6.1 installers stay in `dist`. The installers were not run. The window was not launched. No helper route that changes the library was sent. Start mirroring was not clicked. The NAS binary was left where it is. Go is not installed on this PC, so the Linux helper binaries were not built. Update Helper reports that they are not beside `ZImager.exe`.
+
+The server menu keeps more than one library. A mirror locks date changes, move, merge, rename, save, paste, select, crop, undo, and redo. Spectrum stays with the handles locked. Organize uses a described day folder when one folder under that year matches the day. Rescan asks for the page on screen. A main-server rename is written onto the mirror share. Delete ALL still runs only in `Photos\_Removed` on the open server.
+
 ## 2026-11-23 — ZImager 1.8.6.1
 
 - Status: done

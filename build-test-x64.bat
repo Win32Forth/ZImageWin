@@ -20,7 +20,7 @@ if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
 if errorlevel 1 exit /b 1
 cd /d "%~dp0"
 if not exist build\x64 mkdir build\x64
-cl /nologo /W4 /std:c11 /O2 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Fe:build\x64\test_features.exe /Fo:build\x64\ src\test_features.c src\features.c
+cl /nologo /W4 /std:c11 /O2 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Fe:build\x64\test_features.exe /Fo:build\x64\ src\test_features.c src\features.c src\level19.c
 if errorlevel 1 exit /b 1
 build\x64\test_features.exe
 exit /b %ERRORLEVEL%

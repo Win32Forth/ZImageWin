@@ -14,10 +14,13 @@ typedef struct ZiHelperNote {
     int safe;
     int learned_pin;
     unsigned char pin[32];
+    char version[32];
     wchar_t line[192];
 } ZiHelperNote;
 
 void zi_helper_init(void);
+/* The next health check and authorized call use this host. An empty host restores the default. */
+void zi_helper_set_host(const wchar_t *host);
 void zi_helper_shutdown(void);
 void zi_helper_refresh(HWND hwnd);
 /* Blocking health check. Used by the refresh thread and by the build probe. */

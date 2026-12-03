@@ -18,7 +18,7 @@
   #define AppGuid "{{BF2BA587-533F-4E8B-A312-3700E5577FDA}"
 #endif
 
-#define AppVersion "1.8.6.1"
+#define AppVersion "1.9.2"
 
 [Setup]
 AppId={#AppGuid}
@@ -44,6 +44,8 @@ RestartApplications=no
 
 [Files]
 Source: "..\build\{#ArchTag}\ZImager.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\helper-linux\zimage-helper-aarch64"; DestDir: "{app}\helper-linux"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\helper-linux\zimage-helper-x86_64"; DestDir: "{app}\helper-linux"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

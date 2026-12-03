@@ -13,3 +13,5 @@ dist/*
 !dist/ZImager-1.8.6-x64.exe
 !dist/ZImager-1.8.6.1-arm64.exe
 !dist/ZImager-1.8.6.1-x64.exe
+!dist/ZImager-1.9.2-arm64.exe
+!dist/ZImager-1.9.2-x64.exe

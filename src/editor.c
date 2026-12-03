@@ -3625,6 +3625,9 @@ void zi_editor_toggle_spot(ZiApp *app) {
     if (!app || zi_showing_folder(app) || !app->photo || app->photo_failed || app->video_open || app->pdf_picking) {
         return;
     }
+    if (app->source_server && app->mirror_locked) {
+        return;
+    }
     if (app->spot_tool) {
         app->spot_tool = 0;
         app->zoom_tool = 1;
@@ -3646,6 +3649,9 @@ void zi_editor_toggle_spot(ZiApp *app) {
 
 void zi_editor_toggle_scratch(ZiApp *app) {
     if (!app || zi_showing_folder(app) || !app->photo || app->photo_failed || app->video_open || app->pdf_picking) {
+        return;
+    }
+    if (app->source_server && app->mirror_locked) {
         return;
     }
     if (app->scratch_tool) {
@@ -4201,6 +4207,9 @@ static void zi_crop_begin(ZiApp *app, int x, int y) {
     RECT dest;
     int handle;
 
+    if (app->source_server && app->mirror_locked) {
+        return;
+    }
     if (!zi_photo_dest(app, &dest)) {
         return;
     }
@@ -4257,6 +4266,9 @@ void zi_editor_use_zoom(ZiApp *app) {
 
 void zi_editor_toggle_select(ZiApp *app) {
     if (zi_showing_folder(app) || !app->photo || app->video_open || app->pdf_picking) {
+        return;
+    }
+    if (app->source_server && app->mirror_locked) {
         return;
     }
     if (app->select_tool) {
